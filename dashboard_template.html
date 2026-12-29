@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bolt maintenance | Wind fleet</title>
+<style>
+  :root { color-scheme: light; --ink: #172f2d; --sub: #516663; --line: #d7e3de; --light: #f0f5f2; --accent: #006451; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--light); color: var(--ink); font: 15px/1.5 system-ui, sans-serif; }
+  header { background: #102f2b; color: white; padding: 48px 0 42px; }
+  header p { color: #c3ded7; max-width: 62ch; }
+  .wrap { width: min(1120px, calc(100% - 48px)); margin: 0 auto; }
+  h1 { margin: 0; font-size: clamp(2.4rem, 5vw, 3.8rem); line-height: 1.06; letter-spacing: -.05em; }
+  h2 { font-size: 1.45rem; line-height: 1.2; margin: 0 0 12px; letter-spacing: -.025em; }
+  p { margin: 10px 0; }
+  .tag { display: inline-block; font-size: .79rem; border: 1px solid #78a99d; border-radius: 30px; padding: 4px 11px; margin-bottom: 14px; }
+  main { padding: 25px 0 40px; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 12px; margin-bottom: 24px; }
+  .card, section { background: white; border: 1px solid var(--line); border-radius: 12px; padding: 18px; }
+  .card strong { display: block; font-size: 2rem; font-variant-numeric: tabular-nums; line-height: 1.1; }
+  .card span, .hint, footer { color: var(--sub); }
+  section { margin-bottom: 18px; }
+  form { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; margin: 16px 0; }
+  label { display: flex; gap: 4px; flex-direction: column; font-size: .86rem; font-weight: 650; }
+  input, select, button { font: inherit; color: var(--ink); background: white; border: 1px solid #97ada6; border-radius: 6px; padding: 7px 10px; min-height: 38px; }
+  button { cursor: pointer; color: var(--accent); }
+  :focus-visible { outline: 3px solid #006451; outline-offset: 3px; }
+  table { width: 100%; border-collapse: collapse; text-align: left; }
+  caption { text-align: left; margin-bottom: 6px; color: var(--sub); }
+  .scroll { overflow-x: auto; }
+  #queue { min-width: 780px; }
+  th, td { padding: 9px 10px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  thead th { background: #edf5f1; font-size: .83rem; }
+  tbody th { white-space: nowrap; }
+  td { font-variant-numeric: tabular-nums; }
+  .pill { font-size: .78rem; white-space: nowrap; display: inline-block; border-radius: 15px; padding: 3px 8px; background: #e4f2eb; color: #184a40; }
+  .overdue { background: #fee7e4; color: #8c2823; }
+  .today, .missing { background: #f9edd3; color: #674601; }
+  .early { background: #e0edf7; color: #1c4d73; }
+  .detail { background: #f1f7f4; color: #324c48; }
+  .pagination { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
+  button:disabled { opacity: .5; cursor: default; }
+  .evaluation { max-width: 680px; }
+  footer { font-size: .82rem; }
+  footer a { color: var(--accent); }
+  @media (max-width: 520px) { .wrap { width: calc(100% - 24px); } header { padding: 30px 0; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <span class="tag">Synthetic wind fleet</span>
+    <h1>Bolt maintenance</h1>
+    <p>Predict which wind-turbine bolt assemblies may need corrective maintenance in the next 30 days.</p>
+  </div>
+</header>
+<main class="wrap">
+  <div class="cards" id="cards" aria-label="Fleet snapshot"></div>
+  <section aria-labelledby="queue-title">
+    <h2 id="queue-title">Maintenance queue</h2>
+    <p class="hint" id="snapshot"></p>
+    <p>Every assembly gets a maintenance score. Overdue, due and missing-record checks appear first. The ten highest-scoring assemblies current on inspections are flagged for maintenance review.</p>
+    <form id="filters">
+      <label>Assembly or turbine <input type="search" id="query" placeholder="e.g. WT-04"></label>
+      <label>Joint type <select id="joint"><option value="">All joint types</option></select></label>
+      <label>Action <select id="action"><option value="">All actions</option></select></label>
+      <button type="reset">Clear filters</button>
+    </form>
+    <div class="scroll" tabindex="0" role="region" aria-label="Scrollable maintenance queue">
+      <table id="queue">
+        <caption id="result-count" aria-live="polite"></caption>
+        <thead><tr><th scope="col">Assembly</th><th scope="col">Joint</th><th scope="col">Due date</th><th scope="col">Schedule</th><th scope="col">Maintenance score</th><th scope="col">Action</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <nav class="pagination" aria-label="Queue pages">
+      <button id="prev" type="button">Previous</button>
+      <button id="next" type="button">Next</button>
+    </nav>
+  </section>
+  <section aria-labelledby="eval-title">
+    <h2 id="eval-title">Model evaluation</h2>
+    <p id="method"></p>
+    <div class="scroll">
+      <table class="evaluation">
+        <thead><tr><th scope="col">Metric</th><th scope="col" id="model-col">Model</th><th scope="col">Calendar baseline</th></tr></thead>
+        <tbody id="metrics"></tbody>
+      </table>
+    </div>
+    <p class="hint">The calendar baseline ranks by the nearest scheduled due date. Precision at 10 is the share of selected assemblies that required corrective work, pooled across test snapshots.</p>
+  </section>
+  <footer>
+    <p>Fictional data for demonstration. Maintenance scores are for ranking. Field use requires validation against corrective-maintenance records and applicable procedures.</p>
+    <p>Domain background from <a href="https://www.sandia.gov/app/uploads/sites/273/2024/10/SANDIA-Haus-bolts-COMPRESS-1.pdf">EPRI’s Integrated Life Management of Wind Turbine Bolts</a>.</p>
+  </footer>
+</main>
+<script type="application/json" id="payload">__PAYLOAD__</script>
+<script>
+  const { queue, metrics } = JSON.parse(document.getElementById("payload").textContent);
+  const el = (id) => document.getElementById(id);
+  const percent = (value) => new Intl.NumberFormat("en", {style: "percent", maximumFractionDigits: 1}).format(value);
+  const date = (value) => value ? value.slice(0, 10) : "—";
+  const measure = (value, unit) => value == null ? "—" : String(value) + unit;
+  const actions = [
+    "Schedule overdue inspection", "Review due inspection", "Verify inspection record",
+    "Review for corrective maintenance", "Keep scheduled inspection"
+  ];
+  const statusClass = {"Overdue": "overdue", "Due today": "today", "Missing record": "missing"};
+  const counts = [
+    ["Assemblies", queue.length],
+    ["Overdue", queue.filter(row => row.schedule === "Overdue").length],
+    ["Due today", queue.filter(row => row.schedule === "Due today").length],
+    ["Missing records", queue.filter(row => row.schedule === "Missing record").length],
+    ["Maintenance reviews", queue.filter(row => row.action === actions[3]).length]
+  ];
+
+  for (const [label, count] of counts) {
+    const card = document.createElement("div");
+    card.className = "card";
+    const number = document.createElement("strong");
+    number.textContent = count;
+    const caption = document.createElement("span");
+    caption.textContent = label;
+    card.append(number, caption);
+    el("cards").append(card);
+  }
+  el("snapshot").textContent = "Fleet snapshot on " + date(queue[0].as_of) +
+     " · " + new Set(queue.map(row => row.turbine_id)).size + " turbines";
+  for (const value of [...new Set(queue.map(row => row.joint_type))].sort()) {
+    el("joint").add(new Option(value, value));
+  }
+  for (const action of actions) {
+    if (queue.some(row => row.action === action)) el("action").add(new Option(action, action));
+  }
+
+  const model = metrics.test.model;
+  const baseline = metrics.test.calendar_baseline;
+  el("model-col").textContent = metrics.model;
+  el("method").textContent = `${metrics.test_current_rows} assembly observations current on inspections across ${model.snapshots} later snapshots. ${percent(metrics.test_maintenance_rate)} required corrective work in the simulated 30-day window.`;
+  const evaluation = [
+    ["Average precision", model.average_precision, baseline.average_precision, value => value.toFixed(3)],
+    ["Precision at 10", model.precision_at_10, baseline.precision_at_10, percent],
+    ["Maintenance cases in the review slots", model.maintenance_cases_in_top_10, baseline.maintenance_cases_in_top_10,
+      value => `${value} of ${model.selected_rows}`]
+  ];
+  for (const [label, score, calendar, format] of evaluation) {
+    const tr = el("metrics").insertRow();
+    const name = document.createElement("th");
+    name.scope = "row";
+    name.textContent = label;
+    tr.append(name);
+    tr.insertCell().textContent = format(score);
+    tr.insertCell().textContent = format(calendar);
+  }
+
+  let page = 0;
+  const pageSize = 12;
+  const body = el("queue").tBodies[0];
+
+  function renderQueue() {
+    const query = el("query").value.trim().toLowerCase();
+    const joint = el("joint").value;
+    const action = el("action").value;
+    const rows = queue.filter(row =>
+      row.assembly_id.toLowerCase().includes(query) &&
+      (!joint || row.joint_type === joint) && (!action || row.action === action)
+    );
+    const start = page * pageSize;
+    body.replaceChildren();
+    for (const row of rows.slice(start, start + pageSize)) {
+      const tr = body.insertRow();
+      const name = document.createElement("th");
+      name.scope = "row";
+      const toggle = document.createElement("button");
+      toggle.type = "button";
+      toggle.textContent = row.assembly_id;
+      toggle.setAttribute("aria-expanded", "false");
+      name.append(toggle);
+      tr.append(name);
+      tr.insertCell().textContent = row.joint_type;
+      tr.insertCell().textContent = date(row.due_date);
+      const pill = document.createElement("span");
+      pill.className = "pill " + (statusClass[row.schedule] || (row.action === actions[3] ? "early" : ""));
+      pill.textContent = row.schedule;
+      tr.insertCell().append(pill);
+      tr.insertCell().textContent = row.maintenance_score.toFixed(3);
+      tr.insertCell().textContent = row.action;
+      const detail = body.insertRow();
+      detail.className = "detail";
+      detail.hidden = true;
+      detail.id = "signals-" + row.assembly_id;
+      toggle.setAttribute("aria-controls", detail.id);
+      const signals = detail.insertCell();
+      signals.colSpan = 6;
+      signals.textContent = [
+        "Last inspection " + date(row.last_inspection),
+        "Preload loss at last inspection " + measure(row.last_preload_loss_pct, "%"),
+        "Vibration to turbine baseline " + measure(row.vibration_ratio, "×"),
+        "High-load operation " + measure(row.high_load_hours_30d, " h"),
+        "SCADA coverage " + measure(row.scada_coverage_pct, "%")
+      ].join(" · ");
+      toggle.addEventListener("click", () => {
+        detail.hidden = !detail.hidden;
+        toggle.setAttribute("aria-expanded", String(!detail.hidden));
+      });
+    }
+    el("result-count").textContent = rows.length ?
+      `Showing ${start + 1}–${Math.min(start + pageSize, rows.length)} of ${rows.length} assemblies` :
+      "No assemblies match these filters.";
+    el("prev").disabled = page === 0;
+    el("next").disabled = start + pageSize >= rows.length;
+  }
+
+  el("filters").addEventListener("submit", event => event.preventDefault());
+  el("filters").addEventListener("input", () => { page = 0; renderQueue(); });
+  el("filters").addEventListener("reset", () => setTimeout(() => { page = 0; renderQueue(); }, 0));
+  el("prev").addEventListener("click", () => { page--; renderQueue(); });
+  el("next").addEventListener("click", () => { page++; renderQueue(); });
+  renderQueue();
+</script>
+</body>
+</html>
